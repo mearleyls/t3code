@@ -6,6 +6,7 @@ import { vcsEnvironment } from "~/state/vcs";
 
 import { type DeckTab, useDeckStore } from "./deckStore";
 import { GlanceStrip } from "./GlanceStrip";
+import { NowPlayingStrip } from "./NowPlayingStrip";
 import { SideDeck } from "./SideDeck";
 import {
   buildActivityTree,
@@ -85,6 +86,7 @@ export function ComposerDeck({
         {summary.done > 0 ? <span className="text-success">✓ {summary.done}</span> : null}
         {summary.failed > 0 ? <span className="text-destructive">✗ {summary.failed}</span> : null}
       </div>
+      <NowPlayingStrip />
       <SideDeck activity={activity} files={files} />
     </>
   );
