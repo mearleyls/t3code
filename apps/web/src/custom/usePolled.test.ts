@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { type ReadCount, readLatest } from "./usePolled";
+import { type ReadCount, UNREACHABLE_POLL_MS, nextPollMs, readLatest } from "./usePolled";
 
 /** A read that resolves with `value` when its `finish` is called. */
 function pending<T>(value: T) {
@@ -42,5 +42,23 @@ describe("readLatest", () => {
     await rereading;
 
     expect(shown).toEqual(["first", "second"]);
+  });
+});
+
+describe("nextPollMs", () => {
+  it("keeps the card's own rate after a read that reached Jarwin, or failed in Jarwin", () => {
+    expect(nextPollMs({ kind: "ready", data: 1 }, 2000)).toBe(2000);
+    expect(nextPollMs({ kind: "error", message: "boom", unreachable: false }, 2000)).toBe(2000);
+    expect(nextPollMs(undefined, 2000)).toBe(2000);
+  });
+
+  it("slows to the unreachable rate while Jarwin cannot be reached", () => {
+    const closed = { kind: "error", message: "Jarwin is not running.", unreachable: true };
+    expect(nextPollMs(closed, 2000)).toBe(UNREACHABLE_POLL_MS);
+  });
+
+  it("never polls faster than the card's own rate", () => {
+    const closed = { kind: "error", message: "Jarwin is not running.", unreachable: true };
+    expect(nextPollMs(closed, 5 * 60_000)).toBe(5 * 60_000);
   });
 });

@@ -3,7 +3,6 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Checkbox } from "~/components/ui/checkbox";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { Skeleton } from "~/components/ui/skeleton";
 
 import { type Board, type Column, doneProps, movedProps, nextUp } from "../board";
 import {
@@ -16,7 +15,16 @@ import {
   strikeLine,
 } from "../dailyNote";
 import { type Task, priorityTask } from "../tasks";
-import { CardError, ColumnPicker, Empty, RowText, TodayCard, rowClick } from "../TodayCard";
+import {
+  CardError,
+  ColumnPicker,
+  Empty,
+  LoadingLines,
+  ReadError,
+  RowText,
+  TodayCard,
+  rowClick,
+} from "../TodayCard";
 import type { DailyNoteState } from "../useDailyNote";
 import type { TaskBoardState } from "../useTaskBoard";
 import { editDailyNote, inOrder, openNote, setTaskNote } from "../vault";
@@ -470,18 +478,9 @@ function DailyNoteGate({
       onReload={() => Promise.all([daily.reload(), taskBoard.reload()])}
     >
       {state.kind === "loading" ? (
-        <div className="flex flex-col gap-2">
-          <Skeleton className="h-4 w-3/4" />
-          <Skeleton className="h-4 w-2/3" />
-          <Skeleton className="h-4 w-1/2" />
-        </div>
+        <LoadingLines />
       ) : (
-        <>
-          <p className="text-destructive-foreground">{state.message}</p>
-          {state.unreachable ? (
-            <p className="mt-1 text-muted-foreground">Start Jarwin, then refresh.</p>
-          ) : null}
-        </>
+        <ReadError message={state.message} unreachable={state.unreachable} />
       )}
     </TodayCard>
   );

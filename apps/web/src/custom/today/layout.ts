@@ -259,6 +259,24 @@ export function setHidden(hidden: ReadonlyArray<CardId>, id: CardId, show: boole
   return show ? rest : [...rest, id];
 }
 
+/** Whether a hidden-card choice has been saved in this browser yet. */
+export function hasSavedHidden(storage = browserStorage()): boolean {
+  try {
+    return storage?.getItem(HIDDEN_KEY) != null;
+  } catch {
+    return false;
+  }
+}
+
+/** The cards turned off on Jarwin's settings page, from its settings object. */
+export function hiddenInSettings(settings: unknown): CardId[] {
+  return readHidden(
+    typeof settings === "object" && settings !== null
+      ? (settings as { hiddenCards?: unknown }).hiddenCards
+      : undefined,
+  );
+}
+
 export function loadHidden(storage = browserStorage()): CardId[] {
   try {
     const raw = storage?.getItem(HIDDEN_KEY);

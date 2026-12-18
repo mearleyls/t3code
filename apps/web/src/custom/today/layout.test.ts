@@ -9,6 +9,8 @@ import {
   type Zones,
   type Box,
   find,
+  hasSavedHidden,
+  hiddenInSettings,
   isCardId,
   laneIndexAt,
   loadHidden,
@@ -227,6 +229,17 @@ describe("hidden cards", () => {
     expect(loadHidden(storage)).toEqual(["slack", "jira"]);
     storage.items.set(HIDDEN_KEY, "{not json");
     expect(loadHidden(storage)).toEqual([]);
+  });
+  it("tells a saved choice, even of none hidden, from no choice yet", () => {
+    const storage = memoryStorage();
+    expect(hasSavedHidden(storage)).toBe(false);
+    saveHidden([], storage);
+    expect(hasSavedHidden(storage)).toBe(true);
+  });
+  it("reads the cards turned off in Jarwin's settings, ignoring anything else", () => {
+    expect(hiddenInSettings({ hiddenCards: ["slack", "gone"], clock: {} })).toEqual(["slack"]);
+    expect(hiddenInSettings({})).toEqual([]);
+    expect(hiddenInSettings(null)).toEqual([]);
   });
 });
 

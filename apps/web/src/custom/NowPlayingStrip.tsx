@@ -2,15 +2,14 @@
 import { useEffect, useState } from "react";
 
 import { invokeJarwin } from "./jarwinBridge";
-import { type NowPlaying, parseNowPlaying } from "./nowPlaying";
+import { type Player, parsePlayer, progressPercent } from "./today/machine/spotify";
+import { UNREACHABLE_POLL_MS } from "./usePolled";
 
 const POLL_MS = 3000;
-/** Polling slows to this while Jarwin cannot be reached. */
-const UNREACHABLE_POLL_MS = 30_000;
 const BAR_CELLS = 12;
 
-function useNowPlaying(): { player: NowPlaying | null; refresh: () => void } {
-  const [player, setPlayer] = useState<NowPlaying | null>(null);
+function useNowPlaying(): { player: Player | null; refresh: () => void } {
+  const [player, setPlayer] = useState<Player | null>(null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- polls Spotify state through the Jarwin bridge, which has no push channel
   useEffect(() => {
@@ -19,7 +18,7 @@ function useNowPlaying(): { player: NowPlaying | null; refresh: () => void } {
     const poll = async () => {
       const result = await invokeJarwin<string>("spotify_state");
       if (cancelled) return;
-      setPlayer(result.ok ? parseNowPlaying(result.value) : null);
+      setPlayer(result.ok ? parsePlayer(result.value) : null);
       const delay = !result.ok && result.unreachable ? UNREACHABLE_POLL_MS : POLL_MS;
       timer = setTimeout(poll, delay);
     };
@@ -32,7 +31,7 @@ function useNowPlaying(): { player: NowPlaying | null; refresh: () => void } {
 
   const refresh = async () => {
     const result = await invokeJarwin<string>("spotify_state");
-    if (result.ok) setPlayer(parseNowPlaying(result.value));
+    if (result.ok) setPlayer(parsePlayer(result.value));
   };
   return { player, refresh: () => void refresh() };
 }
@@ -67,7 +66,9 @@ export function NowPlayingStrip() {
   const { player, refresh } = useNowPlaying();
   if (player === null || player.kind !== "track") return null;
 
-  const filled = Math.round(player.progress * BAR_CELLS);
+  const { track } = player;
+  const playing = track.state === "playing";
+  const filled = Math.round((progressPercent(track) / 100) * BAR_CELLS);
   return (
     <div
       data-now-playing="true"
@@ -75,7 +76,7 @@ export function NowPlayingStrip() {
     >
       <span className="text-success">♪</span>
       <span className="truncate">
-        <span className="text-foreground">{player.name}</span> · {player.artist}
+        <span className="text-foreground">{track.name}</span> · {track.artist}
       </span>
       <span aria-hidden="true" className="shrink-0 text-success">
         {"━".repeat(filled)}
@@ -85,8 +86,8 @@ export function NowPlayingStrip() {
         <ControlButton action="prev" label="Previous track" glyph="⏮" onDone={refresh} />
         <ControlButton
           action="toggle"
-          label={player.playing ? "Pause" : "Play"}
-          glyph={player.playing ? "⏸" : "▶"}
+          label={playing ? "Pause" : "Play"}
+          glyph={playing ? "⏸" : "▶"}
           onDone={refresh}
         />
         <ControlButton action="next" label="Next track" glyph="⏭" onDone={refresh} />

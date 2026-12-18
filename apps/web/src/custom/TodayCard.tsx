@@ -6,6 +6,7 @@ import { Button } from "~/components/ui/button";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { Skeleton } from "~/components/ui/skeleton";
 import { cn } from "~/lib/utils";
 
 import { type Column, columnOf, withTaggedColumns } from "./board";
@@ -24,12 +25,16 @@ export interface TodayCardProps {
   onOpen?: (() => void) | undefined;
   /** The tooltip on the title when it has an action. */
   openLabel?: string | undefined;
+  /** Classes for the title, such as a larger size. */
+  titleClassName?: string | undefined;
   /** Rereads the card's data. Gives the card a reload button, and Refresh all calls it too. */
   onReload?: (() => Promise<unknown>) | undefined;
   /** Whether the card has a collapse button; true by default. */
   collapsible?: boolean | undefined;
   /** Extra header buttons, shown before reload. */
   tools?: ReactNode;
+  /** Controls between the note and the body, such as view tabs; they stay in view while the body scrolls. */
+  tabs?: ReactNode;
   /**
    * `"none"` leaves out the header row, for a card that draws its own, such as the clock: the
    * title then only names the card to screen readers. Refresh all still calls `onReload`.
@@ -41,8 +46,8 @@ export interface TodayCardProps {
 }
 
 /**
- * A Today card: a header (title, count, tools, reload, collapse), the note, then the body, which
- * scrolls past 35rem as Jarwin's cards do. Collapsing is remembered by `id`; the reload icon spins
+ * A Today card: a header (title, count, tools, reload, collapse), the note, any tabs, then the
+ * body, which scrolls past 35rem as Jarwin's cards do. Collapsing is remembered by `id`; the reload icon spins
  * until `onReload` settles, whether from its button or from Refresh all.
  */
 export function TodayCard({
@@ -52,9 +57,11 @@ export function TodayCard({
   note,
   onOpen,
   openLabel = "Open",
+  titleClassName,
   onReload,
   collapsible = true,
   tools,
+  tabs,
   header = "full",
   className,
   bodyClassName,
@@ -99,7 +106,10 @@ export function TodayCard({
                   render={
                     <button
                       type="button"
-                      className="truncate text-xs font-semibold tracking-wider text-primary uppercase hover:underline"
+                      className={cn(
+                        "truncate text-xs font-semibold tracking-wider text-primary uppercase hover:underline",
+                        titleClassName,
+                      )}
                       onClick={onOpen}
                     >
                       {title}
@@ -107,7 +117,12 @@ export function TodayCard({
                   }
                 />
               ) : (
-                <span className="truncate text-xs font-semibold tracking-wider text-primary uppercase">
+                <span
+                  className={cn(
+                    "truncate text-xs font-semibold tracking-wider text-primary uppercase",
+                    titleClassName,
+                  )}
+                >
                   {title}
                 </span>
               )}
@@ -158,6 +173,7 @@ export function TodayCard({
           ) : null}
         </>
       )}
+      {collapsed || !tabs ? null : <div className="px-5 pt-3">{tabs}</div>}
       {collapsed ? null : (
         <div
           className={cn(
@@ -177,8 +193,50 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="text-muted-foreground">{children}</p>;
 }
 
-export function CardError({ children }: { children: ReactNode }) {
-  return <p className="mt-3 text-xs text-destructive-foreground">{children}</p>;
+export function CardError({
+  className,
+  children,
+}: {
+  className?: string | undefined;
+  children: ReactNode;
+}) {
+  return <p className={cn("mt-3 text-xs text-destructive-foreground", className)}>{children}</p>;
+}
+
+/** A card body's placeholder while its first read runs. */
+export function LoadingLines() {
+  return (
+    <div className="flex flex-col gap-2">
+      <Skeleton className="h-4 w-3/4" />
+      <Skeleton className="h-4 w-2/3" />
+      <Skeleton className="h-4 w-1/2" />
+    </div>
+  );
+}
+
+/**
+ * A failed read's or write's error, with a hint when Jarwin is not running. `xs` sets it in the
+ * small text of a card's error lines rather than the body's.
+ */
+export function ReadError({
+  message,
+  unreachable,
+  size = "sm",
+  className,
+}: {
+  message: string;
+  unreachable: boolean;
+  size?: "sm" | "xs" | undefined;
+  className?: string | undefined;
+}) {
+  return (
+    <div data-size={size} className={cn("data-[size=xs]:text-xs", className)}>
+      <p className="text-destructive-foreground">{message}</p>
+      {unreachable ? (
+        <p className="mt-1 text-muted-foreground">Start Jarwin, then refresh.</p>
+      ) : null}
+    </div>
+  );
 }
 
 /** Elements inside a row that have their own action, so a click on them does not open the row. */
@@ -222,8 +280,75 @@ export function RowText({ action, children }: { action: () => void; children: Re
   );
 }
 
+/** A pill's tone: the colors Jarwin gives a done, an active and a waiting column or status. */
+export type PillTone = "done" | "active" | "waiting" | "plain";
+
+/**
+ * A pill floated at the end of a row, naming `value`, that opens a menu of `options`; picking one
+ * other than `value` passes it to `onPick`.
+ */
+export function PillMenu<V extends string>({
+  hint,
+  ariaLabel,
+  tone,
+  disabled,
+  value,
+  options,
+  onPick,
+}: {
+  /** The tooltip on the pill. */
+  hint: string;
+  ariaLabel: string;
+  tone: PillTone;
+  disabled: boolean;
+  value: V;
+  options: ReadonlyArray<{ readonly value: V; readonly label: string }>;
+  onPick: (value: V) => void;
+}) {
+  const current = options.find((option) => option.value === value);
+  if (!current) return null;
+  return (
+    <Menu>
+      <SharedTooltipTrigger
+        label={hint}
+        render={
+          <MenuTrigger
+            disabled={disabled}
+            aria-label={ariaLabel}
+            render={
+              <button
+                type="button"
+                data-tone={tone}
+                className="float-right mt-px ml-2 inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 text-2xs font-medium text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default disabled:opacity-50 data-[tone=active]:border-info/32 data-[tone=active]:bg-info/8 data-[tone=active]:text-info-foreground data-[tone=done]:border-success/32 data-[tone=done]:bg-success/8 data-[tone=done]:text-success-foreground data-[tone=waiting]:border-warning/32 data-[tone=waiting]:bg-warning/8 data-[tone=waiting]:text-warning-foreground [&_svg]:size-3"
+              />
+            }
+          />
+        }
+      >
+        {current.label}
+        <ChevronDownIcon aria-hidden />
+      </SharedTooltipTrigger>
+      <MenuPopup align="start">
+        <MenuRadioGroup
+          value={value}
+          onValueChange={(next) => {
+            const picked = options.find((option) => option.value === next);
+            if (picked && picked.value !== value) onPick(picked.value);
+          }}
+        >
+          {options.map((option) => (
+            <MenuRadioItem key={option.value} value={option.value} closeOnClick>
+              {option.label}
+            </MenuRadioItem>
+          ))}
+        </MenuRadioGroup>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
 /** The pill's tone for a column, as Jarwin's board colors them. */
-function columnTone(column: Column): "done" | "active" | "waiting" | "plain" {
+function columnTone(column: Column): PillTone {
   if (column.done) return "done";
   if (column.slug === "doing" || column.slug === "in-progress") return "active";
   if (column.slug === "waiting" || column.slug === "on-hold") return "waiting";
@@ -248,43 +373,18 @@ export function ColumnPicker({
   const all = withTaggedColumns(columns, [task]);
   const at = all.find((column) => column.slug === columnOf(task, all));
   if (!at) return null;
-  const tone = columnTone(at);
   return (
-    <Menu>
-      <SharedTooltipTrigger
-        label={`Move ${task.id} to another column`}
-        render={
-          <MenuTrigger
-            disabled={disabled}
-            aria-label={`Column of ${task.id}`}
-            render={
-              <button
-                type="button"
-                data-tone={tone}
-                className="float-right mt-px ml-2 inline-flex h-5 cursor-pointer items-center gap-1 rounded-full border border-border/60 bg-muted/40 px-2 text-2xs font-medium text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-default disabled:opacity-50 data-[tone=active]:border-info/32 data-[tone=active]:bg-info/8 data-[tone=active]:text-info-foreground data-[tone=done]:border-success/32 data-[tone=done]:bg-success/8 data-[tone=done]:text-success-foreground data-[tone=waiting]:border-warning/32 data-[tone=waiting]:bg-warning/8 data-[tone=waiting]:text-warning-foreground [&_svg]:size-3"
-              />
-            }
-          />
-        }
-      >
-        {at.label}
-        <ChevronDownIcon aria-hidden />
-      </SharedTooltipTrigger>
-      <MenuPopup align="start">
-        <MenuRadioGroup
-          value={at.slug}
-          onValueChange={(slug) => {
-            const column = all.find((entry) => entry.slug === slug);
-            if (column && column.slug !== at.slug) onPick(column);
-          }}
-        >
-          {all.map((column) => (
-            <MenuRadioItem key={column.slug} value={column.slug} closeOnClick>
-              {column.label}
-            </MenuRadioItem>
-          ))}
-        </MenuRadioGroup>
-      </MenuPopup>
-    </Menu>
+    <PillMenu
+      hint={`Move ${task.id} to another column`}
+      ariaLabel={`Column of ${task.id}`}
+      tone={columnTone(at)}
+      disabled={disabled}
+      value={at.slug}
+      options={all.map((column) => ({ value: column.slug, label: column.label }))}
+      onPick={(slug) => {
+        const column = all.find((entry) => entry.slug === slug);
+        if (column) onPick(column);
+      }}
+    />
   );
 }

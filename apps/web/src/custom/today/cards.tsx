@@ -7,8 +7,9 @@
  * - A card is a component with no props that reads its own data. It renders `TodayCard` from
  *   ../TodayCard.tsx with `id` set to its layout id (the collapse state is kept under it), a
  *   `title`, and as needed `count`, `note` (the line under the title), `onOpen` + `openLabel`
- *   (the title's action), `tools` (extra header buttons), `collapsible={false}`, or
- *   `header="none"` for a card that draws its own header, such as the clock.
+ *   (the title's action), `tools` (extra header buttons), `tabs` (controls kept above the
+ *   scrolling body), `collapsible={false}`, or `header="none"` for a card that draws its own
+ *   header, such as the clock.
  * - Data comes from Jarwin's bridge: `invokeJarwin<T>(command, args)` in ../jarwinBridge.ts gives
  *   `{ ok: true, value }` or `{ ok: false, unreachable, error }`. For polling, pass a module-level
  *   read function to `usePolled(read, initial, everyMs)` in ../usePolled.ts; it returns
@@ -17,10 +18,14 @@
  *   all button calls it along with the card's own reload button (./refreshBus.ts). A card that
  *   does not use `TodayCard`'s reload joins with `useOnRefreshAll(reload)`.
  * - Links: `openExternal(url)` from ./openExternal.ts opens an http(s) link in the browser and
- *   resolves to `{ ok: true }` or `{ ok: false, error }`. Use https web links (a Slack
- *   permalink, not `slack://`). Obsidian notes open with `openNote` from ../vault.ts.
- * - `Empty` and `CardError` from ../TodayCard.tsx are the card's empty line and error line. The
- *   page draws an 8px drag strip over the top edge of every card, so keep controls below it.
+ *   resolves to `{ ok: true }` or `{ ok: false, error }`; `openIn(url, onError)` there passes a
+ *   failure's message on for the card to show. Use https web links (a Slack permalink, not
+ *   `slack://`). Obsidian notes open with `openNote` from ../vault.ts.
+ * - A read's state is `Loaded<T>` from ./loaded.ts (`LOADING`, `loadedFrom(result)`).
+ * - `Empty` and `CardError` from ../TodayCard.tsx are the card's empty line and error line;
+ *   `LoadingLines` and `ReadError` are the body while the first read runs and when a read
+ *   fails. The page draws an 8px drag strip over the top edge of every card, so keep controls
+ *   below it.
  * - Sky cards are sized by SKY_WIDTH in ./layout.ts; the body scrolls past 35rem.
  * - A new card id goes in CARD_LABELS and DEFAULT_ZONES in ./layout.ts and in TODAY_CARDS here.
  */

@@ -41,7 +41,7 @@ function scalar(raw: string): string {
 }
 
 /** The top-level `key: value` pairs of a note's frontmatter. */
-function frontmatter(text: string): Record<string, string> | undefined {
+export function frontmatter(text: string): Record<string, string> | undefined {
   const lines = text.split("\n");
   if (lines[0]?.trim() !== "---") return undefined;
   const end = lines.findIndex((line, index) => index > 0 && line.trim() === "---");

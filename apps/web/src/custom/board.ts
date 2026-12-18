@@ -63,7 +63,7 @@ export function columnOf(task: Task, columns: ReadonlyArray<Column>): string | u
 const PRIORITY_RANK = { highest: 0, high: 1, medium: 2, low: 3 } as const;
 
 /** Open tasks in their usual order: due date, then priority, then ID. */
-function sortOpen(a: Task, b: Task): number {
+export function sortOpen(a: Task, b: Task): number {
   return (
     (a.due ?? "9999").localeCompare(b.due ?? "9999") ||
     PRIORITY_RANK[a.priority ?? "medium"] - PRIORITY_RANK[b.priority ?? "medium"] ||

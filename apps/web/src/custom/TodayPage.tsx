@@ -1,6 +1,6 @@
 // oxlint-disable t3code/no-untranslated-copy -- private fork, English only
 import { LayoutGridIcon, RefreshCwIcon } from "lucide-react";
-import { type DragEvent, useState } from "react";
+import { type DragEvent, useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button";
 import {
@@ -23,6 +23,7 @@ import { cn } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
 import { shortDate } from "./dailyNote";
+import { invokeJarwin } from "./jarwinBridge";
 import { useDragAutoScroll } from "./today/autoscroll";
 import { TODAY_CARDS, type TodayShared } from "./today/cards";
 import {
@@ -36,6 +37,8 @@ import {
   type Spot,
   type ZoneName,
   type Zones,
+  hasSavedHidden,
+  hiddenInSettings,
   isCardId,
   laneIndexAt,
   loadHidden,
@@ -87,9 +90,9 @@ const DROP_LINE =
 
 /**
  * The Today page, laid out as Jarwin's: a sky row of card stacks over four columns. A card moves
- * by dragging the strip along its top edge, into another lane, between the cards of one, or
- * beside a sky stack to start a new one; the layout is kept in this browser's storage. The
- * Cards menu turns cards off and on, and Refresh all reloads every card.
+ * by dragging the strip along its top edge; the layout is kept in this browser's storage. The
+ * Cards menu turns cards off and on, starting from the ones off in Jarwin's settings and kept
+ * here once changed. Refresh all reloads every card.
  */
 export function TodayPage() {
   const daily = useDailyNote();
@@ -99,6 +102,20 @@ export function TodayPage() {
 
   const [all, setAll] = useState(() => loadZones(DEFAULT_ZONES));
   const [hidden, setHiddenCards] = useState(() => loadHidden());
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- until a choice is saved here, the hidden cards start from Jarwin's settings, which live in another app
+  useEffect(() => {
+    if (hasSavedHidden()) return;
+    let cancelled = false;
+    void invokeJarwin<unknown>("settings").then((result) => {
+      if (cancelled || !result.ok || hasSavedHidden()) return;
+      const fromJarwin = hiddenInSettings(result.value);
+      setHiddenCards(fromJarwin);
+      saveHidden(fromJarwin);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   /** What is on the page: the layout without the cards turned off. */
   const zones = withoutCards(all, hidden);
   const [dragging, setDragging] = useState<string | null>(null);
@@ -182,10 +199,9 @@ export function TodayPage() {
           label={`Drag to move ${CARD_LABELS[id]}`}
           disabled={dragging !== null}
           render={
+            // Pointer only, so hidden from assistive technology: no key moves a card.
             <div
-              role="button"
-              tabIndex={-1}
-              aria-label={`Drag to move ${CARD_LABELS[id]}`}
+              aria-hidden
               draggable
               className="absolute inset-x-0 top-0 z-10 h-2 cursor-grab rounded-t-xl hover:bg-primary/30 active:cursor-grabbing"
               onDragStart={(event) => {
@@ -311,7 +327,9 @@ export function TodayPage() {
                 const isLast = lane === zones.sky.length - 1;
                 return (
                   <div
-                    key={stack.join("+")}
+                    // A stack keeps its key while its first card stays, so a card moving in or out
+                    // of it does not remount the others.
+                    key={stack[0]}
                     data-sky-stack={lane}
                     data-drop-left={newStackAt(lane) ? "" : undefined}
                     data-drop-right={isLast && newStackAt(lane + 1) ? "" : undefined}

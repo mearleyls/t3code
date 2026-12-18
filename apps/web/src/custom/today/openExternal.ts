@@ -23,3 +23,10 @@ export async function openExternal(url: string): Promise<OpenResult> {
     };
   }
 }
+
+/** Opens an http(s) link and passes a failure's message to `onError`, for the card to show. */
+export function openIn(url: string, onError: (message: string) => void): void {
+  void openExternal(url).then((result) => {
+    if (!result.ok) onError(result.error);
+  });
+}
