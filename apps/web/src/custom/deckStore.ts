@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type DeckTab = "mission" | "files";
+export type DeckTab = "mission" | "files" | "today";
 
 interface DeckState {
   readonly open: boolean;

@@ -75,6 +75,7 @@ export function ComposerDeck({
       >
         <DeckToggle tab="mission" label="mission" />
         <DeckToggle tab="files" label={`files ${files.length}`} />
+        <DeckToggle tab="today" label="today" />
         {summary.running > 0 ? (
           <>
             <span className="text-warning">◌ {summary.running} running</span>
