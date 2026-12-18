@@ -1,4 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useNavigate } from "@tanstack/react-router";
+
 import { cn } from "~/lib/utils";
 import { useQuietThreadVisibleTurnItems } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
@@ -29,6 +31,19 @@ function DeckToggle({ tab, label }: { tab: DeckTab; label: string }) {
       )}
     >
       {label}
+    </button>
+  );
+}
+
+function TodayLink() {
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      onClick={() => void navigate({ to: "/today" })}
+      className="rounded px-1.5 hover:text-foreground"
+    >
+      today
     </button>
   );
 }
@@ -75,7 +90,7 @@ export function ComposerDeck({
       >
         <DeckToggle tab="mission" label="mission" />
         <DeckToggle tab="files" label={`files ${files.length}`} />
-        <DeckToggle tab="today" label="today" />
+        <TodayLink />
         {summary.running > 0 ? (
           <>
             <span className="text-warning">◌ {summary.running} running</span>

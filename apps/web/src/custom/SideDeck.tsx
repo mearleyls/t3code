@@ -4,7 +4,6 @@ import { createPortal } from "react-dom";
 import { cn } from "~/lib/utils";
 
 import { type DeckTab, useDeckStore } from "./deckStore";
-import { TodayPanel } from "./TodayPanel";
 import type { ActivityNode, ActivityState, FileEntry, FileMark } from "./turnActivity";
 
 const STATE_GLYPH: Record<ActivityState, { glyph: string; className: string }> = {
@@ -24,7 +23,6 @@ const FILE_GLYPH: Record<FileMark, { glyph: string; className: string }> = {
 const TABS: ReadonlyArray<{ id: DeckTab; label: string }> = [
   { id: "mission", label: "Mission" },
   { id: "files", label: "Files" },
-  { id: "today", label: "Today" },
 ];
 
 function ActivityRows({ nodes, depth }: { nodes: ReadonlyArray<ActivityNode>; depth: number }) {
@@ -133,8 +131,6 @@ export function SideDeck({
           </p>
         ) : tab === "mission" ? (
           <ActivityRows nodes={activity} depth={0} />
-        ) : tab === "today" ? (
-          <TodayPanel />
         ) : (
           <FileRows files={files} />
         )}

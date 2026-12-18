@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { dayKey, parseDailyNote, plainText } from "./dailyNote";
+import { dayKey, parseDailyNote, plainText, uniqueKeys } from "./dailyNote";
 
 const TEXT = `---
 created: 2026-12-17
@@ -77,5 +77,22 @@ describe("plainText", () => {
 describe("dayKey", () => {
   it("zero-pads the month and day", () => {
     expect(dayKey(new Date(2026, 0, 5))).toBe("2026_01_05");
+  });
+});
+
+describe("uniqueKeys", () => {
+  it("numbers the repeats of a text so every key is distinct", () => {
+    expect(uniqueKeys(["Standup", "Review", "Standup", "Standup"])).toEqual([
+      "Standup",
+      "Review",
+      "Standup#2",
+      "Standup#3",
+    ]);
+  });
+
+  it("skips a suffixed key that another line already holds as its own text", () => {
+    const keys = uniqueKeys(["A", "A", "A#2"]);
+    expect(keys).toEqual(["A", "A#2", "A#2#2"]);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

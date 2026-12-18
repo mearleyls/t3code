@@ -39,6 +39,21 @@ export function shortDate(key: string): string {
   });
 }
 
+/**
+ * React keys for a list of texts: each text itself, or the text with the first `#2`, `#3`…
+ * suffix that no earlier key holds, so every key is distinct even when a line's own text
+ * looks like a suffixed repeat.
+ */
+export function uniqueKeys(texts: ReadonlyArray<string>): ReadonlyArray<string> {
+  const used = new Set<string>();
+  return texts.map((text) => {
+    let key = text;
+    for (let count = 2; used.has(key); count += 1) key = `${text}#${count}`;
+    used.add(key);
+    return key;
+  });
+}
+
 /** Lines of the `## ` section whose heading contains `name`, up to the next `## ` or `---`. */
 function sectionLines(lines: ReadonlyArray<string>, name: string): ReadonlyArray<string> {
   const start = lines.findIndex((line) => line.startsWith("## ") && line.includes(name));
