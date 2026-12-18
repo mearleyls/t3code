@@ -1,12 +1,20 @@
 // oxlint-disable t3code/no-untranslated-copy -- private fork, English only
-import { RefreshCwIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { LayoutGridIcon, RefreshCwIcon } from "lucide-react";
+import { type DragEvent, useState } from "react";
 
 import { Button } from "~/components/ui/button";
-import { Checkbox } from "~/components/ui/checkbox";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuPopup,
+  MenuSeparator,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { SidebarInset } from "~/components/ui/sidebar";
-import { Skeleton } from "~/components/ui/skeleton";
 import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem } from "~/components/WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "~/components/WorkspacePageContainer";
 import { WorkspacePageHeader } from "~/components/WorkspacePageHeader";
@@ -14,452 +22,37 @@ import { isElectron } from "~/env";
 import { cn } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
 
-import { type Board, type Column, doneProps, movedProps, nextUp } from "./board";
+import { shortDate } from "./dailyNote";
+import { useDragAutoScroll } from "./today/autoscroll";
+import { TODAY_CARDS, type TodayShared } from "./today/cards";
 import {
-  type DailyItem,
-  type DailyList,
-  type DailyNote,
-  isoDate,
-  plainText,
-  shortDate,
-  strikeLine,
-} from "./dailyNote";
-import { type Task, priorityTask } from "./tasks";
-import { CardError, ColumnPicker, Empty, RowText, TodayCard, rowClick } from "./TodayCard";
+  type Box,
+  CARD_IDS,
+  CARD_LABELS,
+  type CardId,
+  DEFAULT_ZONES,
+  SKY_OWN_WIDTH,
+  SKY_WIDTH,
+  type Spot,
+  type ZoneName,
+  type Zones,
+  isCardId,
+  laneIndexAt,
+  loadHidden,
+  loadZones,
+  mergeZones,
+  moveCard,
+  sameSpot,
+  saveHidden,
+  saveZones,
+  setHidden,
+  skySpotAt,
+  skyStackWidth,
+  withoutCards,
+} from "./today/layout";
+import { refreshAll } from "./today/refreshBus";
 import { type DailyNoteState, useDailyNote } from "./useDailyNote";
-import { type TaskBoardState, useTaskBoard } from "./useTaskBoard";
-import { editDailyNote, inOrder, openNote, setTaskNote } from "./vault";
-
-/** How many items the priorities card keeps open: struck ones are refilled from the board. */
-const KEEP_OPEN = 3;
-
-function noteLabel(note: DailyNote): string {
-  return note.isToday
-    ? "Today's daily note"
-    : `No note yet today · showing ${shortDate(note.date)}`;
-}
-
-/** Opens a note in Obsidian and reports a failure to `onError`. */
-function openIn(place: Parameters<typeof openNote>[0], onError: (message: string) => void) {
-  void openNote(place).then((result) => {
-    if (!result.ok) onError(result.error);
-  });
-}
-
-/** What every card needs from the page: the data it shows and how to reread it. */
-interface CardData {
-  readonly note: DailyNote;
-  readonly tasks: TaskBoardState;
-  readonly reloadNote: () => Promise<void>;
-  readonly reloadTasks: () => Promise<void>;
-  readonly refreshing: boolean;
-}
-
-function CheckBox({
-  label,
-  hint,
-  checked,
-  disabled,
-  onCheck,
-}: {
-  label: string;
-  hint: string;
-  checked: boolean;
-  disabled: boolean;
-  onCheck: () => void;
-}) {
-  return (
-    <SharedTooltipTrigger
-      label={hint}
-      disabled={disabled}
-      render={
-        <Checkbox
-          className="mt-0.5"
-          aria-label={label}
-          checked={checked}
-          disabled={disabled}
-          onCheckedChange={onCheck}
-        />
-      }
-    />
-  );
-}
-
-/**
- * A daily-note list with a checkbox on each open item. Ticking closes the item's open task, then
- * strikes the line; an item whose task was closed elsewhere is struck on the next read. Struck
- * items and items whose task is closed drop off the card; the note keeps them.
- */
-function CheckList({
-  data,
-  id,
-  title,
-  noun,
-  list,
-  ordered = false,
-  showCount = false,
-  empty,
-  done: allDone,
-  fillFromBoard = false,
-}: {
-  data: CardData;
-  id: string;
-  title: string;
-  /** What one item is called in labels: "priority", "quick win". */
-  noun: string;
-  list: DailyList;
-  ordered?: boolean;
-  showCount?: boolean;
-  empty: string;
-  /** Shown when every item is checked off. */
-  done: string;
-  /** Fills the list up to KEEP_OPEN open items with the next tasks on the board. */
-  fillFromBoard?: boolean;
-}) {
-  const { note, reloadNote, reloadTasks } = data;
-  // `null` until the task notes are read, and in a vault whose tasks are checkbox lines in the
-  // Task Inbox: the bridge cannot close those, so ticking only strikes the line and the task
-  // controls are hidden.
-  const tasks = data.tasks.kind === "ready" ? data.tasks.tasks : null;
-  const columns = data.tasks.kind === "ready" ? data.tasks.columns : [];
-  const board = data.tasks.kind === "ready" ? data.tasks.board : null;
-  /** The line number of the item being written, while a write runs. */
-  const [busy, setBusy] = useState<number | null>(null);
-  const [error, setError] = useState("");
-  // Until the task notes are read, a tick could strike a line without closing the task it names.
-  const disabled = !note.isToday || busy !== null || data.tasks.kind !== "ready";
-
-  /** Lines already sent to be struck, so a failed or unseen write is not retried on every read. */
-  const tried = useRef(new Set<string>());
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- strikes items whose task was closed on the board or in Obsidian; neither tells this page
-  useEffect(() => {
-    if (!note.isToday || !tasks || busy !== null) return;
-    const edits = list.items.flatMap((item) => {
-      if (item.struck || tried.current.has(item.raw)) return [];
-      if (!priorityTask(item.text, tasks)?.closed) return [];
-      tried.current.add(item.raw);
-      return [{ before: item.raw, after: strikeLine(item.raw) }];
-    });
-    if (edits.length === 0) return;
-    void editDailyNote(note.path, edits).then((result) =>
-      result.ok ? reloadNote() : setError(result.error),
-    );
-  }, [note, list, tasks, busy, reloadNote]);
-
-  const strike = (item: DailyItem) => () =>
-    editDailyNote(note.path, [{ before: item.raw, after: strikeLine(item.raw) }]);
-
-  /** Runs the writes for one item, then rereads the note and the tasks. */
-  const write = (item: DailyItem, writes: Parameters<typeof inOrder>[0]) => {
-    setBusy(item.line);
-    setError("");
-    void inOrder(writes)
-      .then((failure) => {
-        if (failure) setError(failure);
-        return Promise.all([reloadNote(), reloadTasks()]);
-      })
-      .finally(() => setBusy(null));
-  };
-
-  /** Ticking closes the item's task (if it has an open one) and strikes the line. */
-  const check = (item: DailyItem) => {
-    const named = priorityTask(item.text, tasks);
-    write(item, [
-      ...(named && !named.closed
-        ? [() => setTaskNote(named.id, doneProps(isoDate(new Date())))]
-        : []),
-      strike(item),
-    ]);
-  };
-
-  /** Moves the item's task to `column`; the Done column strikes the line as ticking does. */
-  const move = (item: DailyItem, task: Task, column: Column) => {
-    write(item, [
-      () => setTaskNote(task.id, movedProps(column, columns, isoDate(new Date()))),
-      ...(column.done ? [strike(item)] : []),
-    ]);
-  };
-
-  const shown = list.items.filter(
-    (item) => !item.struck && !priorityTask(item.text, tasks)?.closed,
-  );
-  const named = new Set(list.items.flatMap((item) => priorityTask(item.text, tasks)?.id ?? []));
-  const List = ordered ? "ol" : "ul";
-
-  return (
-    <TodayCard
-      id={id}
-      title={title}
-      count={showCount ? shown.length : undefined}
-      note={noteLabel(note)}
-      onOpen={() => openIn({ file: note.path, heading: list.heading }, setError)}
-      onReload={() => Promise.all([reloadNote(), reloadTasks()])}
-      refreshing={data.refreshing}
-    >
-      {shown.length === 0 ? (
-        <Empty>{list.items.length > 0 ? allDone : empty}</Empty>
-      ) : (
-        <List className="divide-y divide-border/50">
-          {shown.map((item) => {
-            const position = list.items.indexOf(item) + 1;
-            const task = priorityTask(item.text, tasks);
-            const open = task && !task.closed ? task.task : null;
-            const openRow = () =>
-              openIn(
-                task
-                  ? { file: task.task.path }
-                  : { file: note.path, line: item.line, heading: list.heading },
-                setError,
-              );
-            return (
-              <li
-                key={item.line}
-                {...rowClick(openRow)}
-                className="flex cursor-pointer gap-3 rounded-sm py-2 first:pt-0 last:pb-0 hover:bg-accent/40"
-              >
-                {ordered ? (
-                  <span className="w-4 shrink-0 text-right font-semibold text-primary tabular-nums">
-                    {position}
-                  </span>
-                ) : null}
-                <CheckBox
-                  label={open ? `Close ${open.id}` : `Strike ${noun} ${position} through`}
-                  hint={
-                    open
-                      ? `Close ${open.id}: mark it done and strike it through`
-                      : `Strike ${noun} ${position} through`
-                  }
-                  checked={busy === item.line}
-                  disabled={disabled}
-                  onCheck={() => check(item)}
-                />
-                <span className="min-w-0 flex-1 text-foreground">
-                  {open && columns.length > 0 ? (
-                    <ColumnPicker
-                      task={open}
-                      columns={columns}
-                      disabled={disabled}
-                      onPick={(column) => move(item, open, column)}
-                    />
-                  ) : null}
-                  <RowText action={openRow}>{plainText(item.text)}</RowText>
-                </span>
-              </li>
-            );
-          })}
-        </List>
-      )}
-      {fillFromBoard && note.isToday && board ? (
-        <NextUp
-          board={board}
-          need={KEEP_OPEN - shown.length}
-          named={named}
-          reloadTasks={reloadTasks}
-        />
-      ) : null}
-      {data.tasks.kind === "error" ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          Task notes could not be read: {data.tasks.message}
-        </p>
-      ) : null}
-      {data.tasks.kind === "ready" && data.tasks.boardError ? (
-        <p className="mt-3 text-xs text-muted-foreground">
-          The board could not be read: {data.tasks.boardError}
-        </p>
-      ) : null}
-      {error ? <CardError>{error}</CardError> : null}
-    </TodayCard>
-  );
-}
-
-/**
- * Tasks from the top of the board, one for each priority already done, so three things stay
- * open: Doing first in board order, then To do. Ticking one closes it as the board's Done does.
- */
-function NextUp({
-  board,
-  need,
-  named,
-  reloadTasks,
-}: {
-  board: Board;
-  need: number;
-  named: ReadonlySet<string>;
-  reloadTasks: () => Promise<void>;
-}) {
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState("");
-  const tasks = nextUp(board, named, need);
-  if (tasks.length === 0) return null;
-
-  const run = (task: Task, write: Parameters<typeof inOrder>[0][number]) => {
-    setBusy(task.id);
-    setError("");
-    void inOrder([write])
-      .then((failure) => {
-        if (failure) setError(failure);
-        return reloadTasks();
-      })
-      .finally(() => setBusy(null));
-  };
-
-  return (
-    <div className="mt-4">
-      <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-        Next up from the board
-      </h3>
-      <ul className="divide-y divide-border/50">
-        {tasks.map((task) => {
-          const openRow = () => openIn({ file: task.path }, setError);
-          return (
-            <li
-              key={task.id}
-              {...rowClick(openRow)}
-              className="flex cursor-pointer gap-3 rounded-sm py-2 last:pb-0 hover:bg-accent/40"
-            >
-              <CheckBox
-                label={`Close ${task.id}`}
-                hint={`Close ${task.id}: mark it done`}
-                checked={busy === task.id}
-                disabled={busy !== null}
-                onCheck={() =>
-                  run(task, () => setTaskNote(task.id, doneProps(isoDate(new Date()))))
-                }
-              />
-              <span className="min-w-0 flex-1 text-foreground">
-                <ColumnPicker
-                  task={task}
-                  columns={board.columns}
-                  disabled={busy !== null}
-                  onPick={(column) =>
-                    run(task, () =>
-                      setTaskNote(task.id, movedProps(column, board.columns, isoDate(new Date()))),
-                    )
-                  }
-                />
-                <RowText action={openRow}>
-                  <strong className="font-semibold">{task.id}</strong> · {task.title}
-                </RowText>
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-      {error ? <CardError>{error}</CardError> : null}
-    </div>
-  );
-}
-
-function PrioritiesCard({ data }: { data: CardData }) {
-  return (
-    <CheckList
-      data={data}
-      id="priorities"
-      title="Top 3 priorities"
-      noun="priority"
-      list={data.note.priorities}
-      ordered
-      empty="No priorities in the note."
-      done="All three done."
-      fillFromBoard
-    />
-  );
-}
-
-function QuickWinsCard({ data }: { data: CardData }) {
-  return (
-    <CheckList
-      data={data}
-      id="quick-wins"
-      title="Quick wins & Slack asks"
-      noun="quick win"
-      list={data.note.quickWins}
-      showCount
-      empty="Nothing listed."
-      done="All done."
-    />
-  );
-}
-
-function LogCard({ data }: { data: CardData }) {
-  const { note } = data;
-  const [error, setError] = useState("");
-  return (
-    <TodayCard
-      id="log"
-      title="Log"
-      note={noteLabel(note)}
-      onOpen={() => openIn({ file: note.path, heading: note.logHeading }, setError)}
-      onReload={data.reloadNote}
-      refreshing={data.refreshing}
-      className="xl:col-span-2"
-    >
-      {note.log.length === 0 ? (
-        <Empty>The Log is empty so far.</Empty>
-      ) : (
-        <div className="columns-[2_17.5rem] gap-x-8">
-          {note.log.map((group) => (
-            <div key={group.items[0]?.line ?? group.heading} className="mb-4 break-inside-avoid">
-              {group.heading ? (
-                <h3 className="mb-1 text-xs font-semibold tracking-wider text-muted-foreground uppercase">
-                  {plainText(group.heading)}
-                </h3>
-              ) : null}
-              <ul>
-                {group.items.map((entry) => {
-                  const openRow = () =>
-                    openIn(
-                      {
-                        file: note.path,
-                        line: entry.line,
-                        heading: group.heading || note.logHeading,
-                      },
-                      setError,
-                    );
-                  return (
-                    <li
-                      key={entry.line}
-                      {...rowClick(openRow)}
-                      className="flex cursor-pointer gap-3 rounded-sm py-1 text-foreground hover:bg-accent/40"
-                    >
-                      <span
-                        aria-hidden
-                        className="mt-2 ml-1 size-1.5 shrink-0 rounded-full bg-muted-foreground/50"
-                      />
-                      <span className="min-w-0 flex-1">
-                        <RowText action={openRow}>{plainText(entry.text)}</RowText>
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
-      {error ? <CardError>{error}</CardError> : null}
-    </TodayCard>
-  );
-}
-
-function LoadingCards() {
-  return (
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
-      {["priorities", "quick-wins", "log"].map((id) => (
-        <div
-          key={id}
-          className="flex flex-col gap-3 rounded-xl border border-border/60 bg-card/40 p-5"
-        >
-          <Skeleton className="h-3 w-1/3" />
-          <Skeleton className="h-4 w-3/4" />
-          <Skeleton className="h-4 w-2/3" />
-          <Skeleton className="h-4 w-1/2" />
-        </div>
-      ))}
-    </div>
-  );
-}
+import { useTaskBoard } from "./useTaskBoard";
 
 function headerLabel(state: DailyNoteState): string | null {
   if (state.kind !== "ready") return null;
@@ -469,29 +62,160 @@ function headerLabel(state: DailyNoteState): string | null {
     : `No note yet today · showing ${date}`;
 }
 
-/** Today's daily note from the vault as a page of cards: priorities, quick wins and the log. */
+function boxOf(el: Element): Box {
+  const { left, right, top, bottom } = el.getBoundingClientRect();
+  return { left, right, top, bottom };
+}
+
+/** The boxes of the cards directly inside a lane (a sky stack or a column), top to bottom. */
+function cardBoxes(lane: Element): Box[] {
+  return [...lane.querySelectorAll(":scope > [data-today-card]")].map(boxOf);
+}
+
+/** Where a drop at (`x`, `y`) lands in the sky element `sky`. */
+function skySpot(sky: Element, x: number, y: number): Spot {
+  const stacks = [...sky.querySelectorAll(":scope > [data-sky-stack]")];
+  return skySpotAt(stacks.map(boxOf), x, y, (lane) => {
+    const stack = stacks[lane];
+    return stack ? laneIndexAt(cardBoxes(stack), y) : 0;
+  });
+}
+
+/** A line showing where a dragged card will land, drawn by `data-drop` on its slot or stack. */
+const DROP_LINE =
+  "before:pointer-events-none before:absolute before:hidden before:rounded-full before:bg-primary after:pointer-events-none after:absolute after:hidden after:rounded-full after:bg-primary";
+
+/**
+ * The Today page, laid out as Jarwin's: a sky row of card stacks over four columns. A card moves
+ * by dragging the strip along its top edge, into another lane, between the cards of one, or
+ * beside a sky stack to start a new one; the layout is kept in this browser's storage. The
+ * Cards menu turns cards off and on, and Refresh all reloads every card.
+ */
 export function TodayPage() {
   const daily = useDailyNote();
   const taskBoard = useTaskBoard();
-  const [refreshing, setRefreshing] = useState(false);
+  const shared: TodayShared = { daily, taskBoard };
   const label = headerLabel(daily.state);
+
+  const [all, setAll] = useState(() => loadZones(DEFAULT_ZONES));
+  const [hidden, setHiddenCards] = useState(() => loadHidden());
+  /** What is on the page: the layout without the cards turned off. */
+  const zones = withoutCards(all, hidden);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  useDragAutoScroll(dragging !== null);
 
   const refresh = () => {
     setRefreshing(true);
-    void Promise.all([daily.reload(), taskBoard.reload()]).finally(() => setRefreshing(false));
+    void refreshAll().finally(() => setRefreshing(false));
   };
 
-  const state = daily.state;
-  const data: CardData | null =
-    state.kind === "ready"
-      ? {
-          note: state.note,
-          tasks: taskBoard.state,
-          reloadNote: daily.reload,
-          reloadTasks: taskBoard.reload,
-          refreshing,
-        }
-      : null;
+  const keepZones = (next: Zones) => {
+    setAll(next);
+    saveZones(next);
+  };
+
+  const show = (id: CardId, visible: boolean) => {
+    const next = setHidden(hidden, id, visible);
+    setHiddenCards(next);
+    saveHidden(next);
+  };
+
+  const end = () => {
+    setDragging(null);
+    setSpot(null);
+  };
+
+  const hover = (event: DragEvent<HTMLElement>, next: Spot) => {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (!sameSpot(spot, next)) setSpot(next);
+  };
+
+  const land = (event: DragEvent<HTMLElement>, at: Spot) => {
+    event.preventDefault();
+    // Moves happen on what is shown; turned-off cards go back to their default places.
+    if (dragging) keepZones(mergeZones(moveCard(zones, dragging, at), DEFAULT_ZONES));
+    end();
+  };
+
+  const leave = (zone: ZoneName) => (event: DragEvent<HTMLElement>) => {
+    const to = event.relatedTarget;
+    if (to instanceof Node && event.currentTarget.contains(to)) return;
+    setSpot((current) => (current?.zone === zone ? null : current));
+  };
+
+  /** Whether the drop line goes above the card at `index` of a lane, or below it as the last. */
+  const dropAt = (zone: ZoneName, lane: number, count: number, index: number) => {
+    if (spot?.zone !== zone || spot.lane !== lane || spot.newStack) return undefined;
+    if (spot.index === index) return "before";
+    if (spot.index === count && index === count - 1) return "after";
+    return undefined;
+  };
+
+  /** One movable card: the drag strip along its top, then the card. */
+  const slot = (
+    zone: ZoneName,
+    lane: number,
+    ids: ReadonlyArray<string>,
+    id: string,
+    index: number,
+  ) => {
+    if (!isCardId(id)) return null;
+    const ownWidth = zone === "sky" && SKY_OWN_WIDTH.has(id);
+    return (
+      <div
+        key={id}
+        data-today-card={id}
+        data-dragging={dragging === id ? "" : undefined}
+        data-drop={dropAt(zone, lane, ids.length, index)}
+        style={ownWidth ? { width: SKY_WIDTH[id], maxWidth: "100%" } : undefined}
+        className={cn(
+          "relative flex min-w-0 flex-col *:last:flex-1 data-dragging:opacity-40",
+          DROP_LINE,
+          "before:inset-x-0 before:-top-2.5 before:h-0.75 data-[drop=before]:before:block",
+          "after:inset-x-0 after:-bottom-2.5 after:h-0.75 data-[drop=after]:after:block",
+        )}
+      >
+        <SharedTooltipTrigger
+          label={`Drag to move ${CARD_LABELS[id]}`}
+          disabled={dragging !== null}
+          render={
+            <div
+              role="button"
+              tabIndex={-1}
+              aria-label={`Drag to move ${CARD_LABELS[id]}`}
+              draggable
+              className="absolute inset-x-0 top-0 z-10 h-2 cursor-grab rounded-t-xl hover:bg-primary/30 active:cursor-grabbing"
+              onDragStart={(event) => {
+                event.dataTransfer.effectAllowed = "move";
+                event.dataTransfer.setData("text/plain", id);
+                const card = event.currentTarget.parentElement;
+                // A synthetic drag can leave the offsets unset, and setDragImage throws on a non-number.
+                const { offsetX, offsetY } = event.nativeEvent;
+                if (card) {
+                  event.dataTransfer.setDragImage(
+                    card,
+                    Number.isFinite(offsetX) ? offsetX : 0,
+                    Number.isFinite(offsetY) ? offsetY : 0,
+                  );
+                }
+                setDragging(id);
+              }}
+              onDragEnd={end}
+            />
+          }
+        />
+        {TODAY_CARDS[id](shared)}
+      </div>
+    );
+  };
+
+  const lit = (zone: ZoneName) => (dragging !== null && spot?.zone === zone ? "" : undefined);
+  const newStackAt = (lane: number) =>
+    spot?.zone === "sky" && spot.newStack === true && spot.lane === lane;
+  const hiddenCount = hidden.length;
 
   return (
     <SidebarInset
@@ -510,6 +234,41 @@ export function TodayPage() {
             <span className="truncate text-xs text-muted-foreground tabular-nums">{label}</span>
           ) : null}
           <div className="flex items-center gap-1 [-webkit-app-region:no-drag]">
+            <Menu>
+              <SharedTooltipTrigger
+                label="Turn cards off and on"
+                render={
+                  <MenuTrigger
+                    render={<Button size="sm" variant="ghost" />}
+                    aria-label="Cards on the Today page"
+                  />
+                }
+              >
+                <LayoutGridIcon aria-hidden />
+                Cards
+                {hiddenCount > 0 ? (
+                  <span className="text-muted-foreground tabular-nums">{hiddenCount} off</span>
+                ) : null}
+              </SharedTooltipTrigger>
+              <MenuPopup align="end" className="max-h-[min(32rem,var(--available-height))]">
+                <MenuGroup>
+                  <MenuGroupLabel>Cards on the page</MenuGroupLabel>
+                  {CARD_IDS.map((id) => (
+                    <MenuCheckboxItem
+                      key={id}
+                      checked={!hidden.includes(id)}
+                      onCheckedChange={(checked) => show(id, checked)}
+                    >
+                      {CARD_LABELS[id]}
+                    </MenuCheckboxItem>
+                  ))}
+                </MenuGroup>
+                <MenuSeparator />
+                <MenuItem onClick={() => keepZones(mergeZones(null, DEFAULT_ZONES))}>
+                  Put every card back in its default place
+                </MenuItem>
+              </MenuPopup>
+            </Menu>
             <SharedTooltipTrigger
               label="Refresh all cards"
               render={
@@ -526,26 +285,85 @@ export function TodayPage() {
             />
           </div>
         </WorkspacePageHeader>
-        <div className="topbar-scroll-fade scrollbar-gutter-both min-h-0 flex-1 overflow-y-auto">
-          <WorkspacePageContainer width="expanded" className="max-w-[100rem] gap-4">
-            {state.kind === "loading" ? (
-              <LoadingCards />
-            ) : state.kind === "error" ? (
-              <div className="rounded-xl border border-border/60 bg-card/40 p-5 text-sm">
-                <p className="text-destructive-foreground">{state.message}</p>
-                {state.unreachable ? (
-                  <p className="mt-1 text-muted-foreground">Start Jarwin, then refresh.</p>
-                ) : null}
-              </div>
-            ) : data ? (
-              <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                <div className="flex min-w-0 flex-col gap-4">
-                  <PrioritiesCard data={data} />
-                  <QuickWinsCard data={data} />
+        <div
+          data-autoscroll
+          className="topbar-scroll-fade scrollbar-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto"
+        >
+          <WorkspacePageContainer
+            width="expanded"
+            className="@container/today group/today max-w-[120rem] flex-1 gap-4"
+            data-dragging={dragging === null ? undefined : ""}
+          >
+            <div
+              data-lit={lit("sky")}
+              className="flex flex-wrap items-start gap-4 -m-2 rounded-2xl border-2 border-dashed border-transparent p-1.5 transition-colors group-data-dragging/today:min-h-20 data-lit:bg-primary/5 data-lit:border-primary/70"
+              onDragOver={(event) => {
+                if (dragging)
+                  hover(event, skySpot(event.currentTarget, event.clientX, event.clientY));
+              }}
+              onDragLeave={leave("sky")}
+              onDrop={(event) =>
+                land(event, skySpot(event.currentTarget, event.clientX, event.clientY))
+              }
+            >
+              {zones.sky.map((stack, lane) => {
+                const width = skyStackWidth(stack);
+                const isLast = lane === zones.sky.length - 1;
+                return (
+                  <div
+                    key={stack.join("+")}
+                    data-sky-stack={lane}
+                    data-drop-left={newStackAt(lane) ? "" : undefined}
+                    data-drop-right={isLast && newStackAt(lane + 1) ? "" : undefined}
+                    // Grows and shrinks in proportion to its width, as Jarwin's sky does; below 70%
+                    // of it the row wraps instead.
+                    style={{ flex: `${width} 1 ${Math.round(width * 0.7)}px` }}
+                    className={cn(
+                      "relative flex min-w-0 flex-col gap-2.5",
+                      DROP_LINE,
+                      "before:inset-y-0 before:-left-2.5 before:w-0.75 data-drop-left:before:block",
+                      "after:inset-y-0 after:-right-2.5 after:w-0.75 data-drop-right:after:block",
+                    )}
+                  >
+                    {stack.map((id, index) => slot("sky", lane, stack, id, index))}
+                  </div>
+                );
+              })}
+            </div>
+            <div
+              data-lit={lit("columns")}
+              className="grid flex-1 grid-cols-1 items-stretch gap-4 -m-2 rounded-2xl border-2 border-dashed border-transparent p-1.5 transition-colors data-lit:bg-primary/5 data-lit:border-primary/70 @2xl/today:grid-cols-2 @6xl/today:grid-cols-4"
+            >
+              {zones.columns.map((ids, lane) => (
+                <div
+                  // oxlint-disable-next-line react/no-array-index-key -- the four columns are fixed places, not items that move
+                  key={lane}
+                  data-column={lane}
+                  className="flex min-w-0 flex-col gap-4 rounded-2xl group-data-dragging/today:min-h-20"
+                  onDragOver={(event) => {
+                    if (!dragging) return;
+                    hover(event, {
+                      zone: "columns",
+                      lane,
+                      index: laneIndexAt(cardBoxes(event.currentTarget), event.clientY),
+                    });
+                  }}
+                  onDragLeave={leave("columns")}
+                  onDrop={(event) =>
+                    land(event, {
+                      zone: "columns",
+                      lane,
+                      index: laneIndexAt(cardBoxes(event.currentTarget), event.clientY),
+                    })
+                  }
+                >
+                  {ids.map((id, index) => slot("columns", lane, ids, id, index))}
+                  {spot?.zone === "columns" && spot.lane === lane && ids.length === 0 ? (
+                    <div aria-hidden className="h-0.75 rounded-full bg-primary" />
+                  ) : null}
                 </div>
-                <LogCard data={data} />
-              </div>
-            ) : null}
+              ))}
+            </div>
           </WorkspacePageContainer>
         </div>
       </div>

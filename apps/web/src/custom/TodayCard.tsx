@@ -10,12 +10,40 @@ import { cn } from "~/lib/utils";
 
 import { type Column, columnOf, withTaggedColumns } from "./board";
 import type { Task } from "./tasks";
+import { useOnRefreshAll } from "./today/refreshBus";
 import { useTodayCollapse } from "./todayCollapse";
 
+export interface TodayCardProps {
+  /** The card's id in the Today layout; its collapse is remembered under it. */
+  id: string;
+  title: string;
+  count?: number | undefined;
+  /** A line under the title, such as where the data comes from. */
+  note?: string | undefined;
+  /** The title's action, such as opening the page the card lists; without it the title is plain text. */
+  onOpen?: (() => void) | undefined;
+  /** The tooltip on the title when it has an action. */
+  openLabel?: string | undefined;
+  /** Rereads the card's data. Gives the card a reload button, and Refresh all calls it too. */
+  onReload?: (() => Promise<unknown>) | undefined;
+  /** Whether the card has a collapse button; true by default. */
+  collapsible?: boolean | undefined;
+  /** Extra header buttons, shown before reload. */
+  tools?: ReactNode;
+  /**
+   * `"none"` leaves out the header row, for a card that draws its own, such as the clock: the
+   * title then only names the card to screen readers. Refresh all still calls `onReload`.
+   */
+  header?: "full" | "none" | undefined;
+  className?: string | undefined;
+  bodyClassName?: string | undefined;
+  children: ReactNode;
+}
+
 /**
- * A Today card: its title opens the note at the card's section, with a count, a reload button
- * and a collapse button in the header, and the note's name under it. Collapsing is remembered
- * across reloads by `id`.
+ * A Today card: a header (title, count, tools, reload, collapse), the note, then the body, which
+ * scrolls past 35rem as Jarwin's cards do. Collapsing is remembered by `id`; the reload icon spins
+ * until `onReload` settles, whether from its button or from Refresh all.
  */
 export function TodayCard({
   id,
@@ -23,36 +51,35 @@ export function TodayCard({
   count,
   note,
   onOpen,
+  openLabel = "Open",
   onReload,
-  refreshing,
+  collapsible = true,
+  tools,
+  header = "full",
   className,
+  bodyClassName,
   children,
-}: {
-  id: string;
-  title: string;
-  count?: number | undefined;
-  note: string;
-  onOpen: () => void;
-  onReload: () => Promise<unknown>;
-  /** The page is reloading every card, so this card's reload icon spins too. */
-  refreshing: boolean;
-  className?: string;
-  children: ReactNode;
-}) {
-  const collapsed = useTodayCollapse((state) => state.collapsed.includes(id));
+}: TodayCardProps) {
+  const storedCollapsed = useTodayCollapse((state) => state.collapsed.includes(id));
   const toggle = useTodayCollapse((state) => state.toggle);
   const [reloading, setReloading] = useState(false);
-  const spinning = reloading || refreshing;
+  const collapsed = collapsible && header === "full" && storedCollapsed;
 
-  const reload = () => {
+  const reload = async () => {
+    if (!onReload) return;
     setReloading(true);
-    void onReload().finally(() => setReloading(false));
+    try {
+      await onReload();
+    } finally {
+      setReloading(false);
+    }
   };
+  useOnRefreshAll(onReload ? reload : undefined);
 
   return (
     <section
       className={cn(
-        "flex min-w-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-card/40 text-card-foreground shadow-xs/5",
+        "flex max-h-[35rem] min-w-0 flex-col overflow-hidden rounded-xl border border-border/60 bg-card/40 text-card-foreground shadow-xs/5",
         className,
       )}
     >
@@ -60,58 +87,87 @@ export function TodayCard({
         aria-hidden
         className="h-px bg-linear-to-r from-primary/70 via-primary/20 to-transparent"
       />
-      <header className="flex items-center gap-2 pt-3 pr-3 pl-5">
-        <h2 className="flex min-w-0 flex-1 items-baseline gap-2">
-          <SharedTooltipTrigger
-            label="Open in the daily note"
-            render={
-              <button
-                type="button"
-                className="truncate text-xs font-semibold tracking-wider text-primary uppercase hover:underline"
-                onClick={onOpen}
-              >
-                {title}
-              </button>
-            }
-          />
-          {count === undefined ? null : (
-            <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
-          )}
-        </h2>
-        <SharedTooltipTrigger
-          label="Reload"
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={`Reload ${title}`}
-              disabled={spinning}
-              onClick={reload}
-            >
-              <RefreshIcon refreshing={spinning} />
-            </Button>
-          }
-        />
-        <SharedTooltipTrigger
-          label={collapsed ? "Expand" : "Collapse"}
-          render={
-            <Button
-              size="icon-xs"
-              variant="ghost"
-              aria-label={`${collapsed ? "Expand" : "Collapse"} ${title}`}
-              aria-expanded={!collapsed}
-              onClick={() => toggle(id)}
-            >
-              {collapsed ? <Maximize2Icon aria-hidden /> : <Minimize2Icon aria-hidden />}
-            </Button>
-          }
-        />
-      </header>
-      <p className={cn("px-5 text-xs text-muted-foreground", collapsed ? "pb-4" : "pt-0.5")}>
-        {note}
-      </p>
+      {header === "none" ? (
+        <h2 className="sr-only">{title}</h2>
+      ) : (
+        <>
+          <header className="flex items-center gap-2 pt-3 pr-3 pl-5">
+            <h2 className="flex min-w-0 flex-1 items-baseline gap-2">
+              {onOpen ? (
+                <SharedTooltipTrigger
+                  label={openLabel}
+                  render={
+                    <button
+                      type="button"
+                      className="truncate text-xs font-semibold tracking-wider text-primary uppercase hover:underline"
+                      onClick={onOpen}
+                    >
+                      {title}
+                    </button>
+                  }
+                />
+              ) : (
+                <span className="truncate text-xs font-semibold tracking-wider text-primary uppercase">
+                  {title}
+                </span>
+              )}
+              {count === undefined ? null : (
+                <span className="text-xs text-muted-foreground tabular-nums">{count}</span>
+              )}
+            </h2>
+            {tools}
+            {onReload ? (
+              <SharedTooltipTrigger
+                label="Reload"
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={`Reload ${title}`}
+                    disabled={reloading}
+                    onClick={() => void reload()}
+                  >
+                    <RefreshIcon refreshing={reloading} />
+                  </Button>
+                }
+              />
+            ) : null}
+            {collapsible ? (
+              <SharedTooltipTrigger
+                label={collapsed ? "Expand" : "Collapse"}
+                render={
+                  <Button
+                    size="icon-xs"
+                    variant="ghost"
+                    aria-label={`${collapsed ? "Expand" : "Collapse"} ${title}`}
+                    aria-expanded={!collapsed}
+                    onClick={() => toggle(id)}
+                  >
+                    {collapsed ? <Maximize2Icon aria-hidden /> : <Minimize2Icon aria-hidden />}
+                  </Button>
+                }
+              />
+            ) : null}
+          </header>
+          {note ? (
+            <p className={cn("px-5 text-xs text-muted-foreground", collapsed ? "pb-4" : "pt-0.5")}>
+              {note}
+            </p>
+          ) : collapsed ? (
+            <div className="pb-3" />
+          ) : null}
+        </>
+      )}
       {collapsed ? null : (
-        <div className="min-h-0 flex-1 px-5 pt-3 pb-5 text-sm leading-relaxed">{children}</div>
+        <div
+          className={cn(
+            "min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-5 text-sm leading-relaxed",
+            header === "none" && "pt-4",
+            bodyClassName,
+          )}
+        >
+          {children}
+        </div>
       )}
     </section>
   );
