@@ -436,6 +436,7 @@ import { useRightPanelSurfaceClose } from "../hooks/useRightPanelSurfaceClose";
 import { ComposerBannerStack, type ComposerBannerStackItem } from "./chat/ComposerBannerStack";
 import { modelFallbackBannerItem } from "./chat/ComposerUsageLimits";
 import { ComposerSurface } from "./chat/ComposerSurface";
+import { ComposerDeck } from "../custom/ComposerDeck";
 import { hasAvailableCompactionProvider } from "./chat/compaction.logic";
 import {
   deriveLatestContextWindowSnapshot,
@@ -4471,6 +4472,13 @@ export default function ChatView(props: ChatViewProps) {
                         : undefined
                     }
                   >
+                    {isServerThread && !isDraftHeroState && !embedded ? (
+                      <ComposerDeck
+                        threadRef={activeThreadRef}
+                        gitCwd={gitCwd}
+                        usedTokens={activeContextWindow?.usedTokens ?? null}
+                      />
+                    ) : null}
                     <ChildThreadApprovals
                       threadRef={activeThreadRef}
                       onOpenThread={onOpenRelatedThreadStable}
