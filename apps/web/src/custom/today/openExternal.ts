@@ -1,5 +1,5 @@
 // oxlint-disable t3code/no-untranslated-copy -- private fork, English only
-import { isWebUrl } from "~/browser/webUrl";
+import { isWebUrl } from "@t3tools/shared/url";
 import { readLocalApi } from "~/localApi";
 
 export type OpenResult = { readonly ok: true } | { readonly ok: false; readonly error: string };

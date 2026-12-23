@@ -1,4 +1,4 @@
-import { isWebUrl } from "~/browser/webUrl";
+import { isWebUrl } from "@t3tools/shared/url";
 
 /**
  * One piece of a line of vault Markdown, as a card shows it. `at` is where the piece starts in
