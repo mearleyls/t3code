@@ -72,7 +72,7 @@ export function NowPlayingStrip() {
   return (
     <div
       data-now-playing="true"
-      className="mb-1.5 flex items-center gap-x-2 px-2 font-mono text-xs text-muted-foreground"
+      className="flex items-center gap-x-2 px-2 font-mono text-xs text-muted-foreground"
     >
       <span className="text-success">♪</span>
       <span className="truncate">

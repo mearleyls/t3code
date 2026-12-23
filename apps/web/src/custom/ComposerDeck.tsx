@@ -83,26 +83,33 @@ export function ComposerDeck({
 
   return (
     <>
-      <GlanceStrip threadRef={threadRef} gitCwd={gitCwd} usedTokens={usedTokens} />
+      {/* Page-colored glass, like the composer's context strip, so the timeline scrolling behind
+          the strips does not show through their text. It runs down to the card to close the gap. */}
       <div
-        data-mission-band="true"
-        className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 font-mono text-xs text-muted-foreground"
+        data-composer-deck-strips="true"
+        className="surface-glass flex flex-col gap-1 rounded-t-xl pt-1.5 pb-1.5"
       >
-        <DeckToggle tab="mission" label="mission" />
-        <DeckToggle tab="files" label={`files ${files.length}`} />
-        <TodayLink />
-        {summary.running > 0 ? (
-          <>
-            <span className="text-warning">◌ {summary.running} running</span>
-            {summary.current ? (
-              <span className="truncate text-foreground">{summary.current}</span>
-            ) : null}
-          </>
-        ) : null}
-        {summary.done > 0 ? <span className="text-success">✓ {summary.done}</span> : null}
-        {summary.failed > 0 ? <span className="text-destructive">✗ {summary.failed}</span> : null}
+        <GlanceStrip threadRef={threadRef} gitCwd={gitCwd} usedTokens={usedTokens} />
+        <div
+          data-mission-band="true"
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 font-mono text-xs text-muted-foreground"
+        >
+          <DeckToggle tab="mission" label="mission" />
+          <DeckToggle tab="files" label={`files ${files.length}`} />
+          <TodayLink />
+          {summary.running > 0 ? (
+            <>
+              <span className="text-warning">◌ {summary.running} running</span>
+              {summary.current ? (
+                <span className="truncate text-foreground">{summary.current}</span>
+              ) : null}
+            </>
+          ) : null}
+          {summary.done > 0 ? <span className="text-success">✓ {summary.done}</span> : null}
+          {summary.failed > 0 ? <span className="text-destructive">✗ {summary.failed}</span> : null}
+        </div>
+        <NowPlayingStrip />
       </div>
-      <NowPlayingStrip />
       <SideDeck activity={activity} files={files} />
     </>
   );

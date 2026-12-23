@@ -72,7 +72,7 @@ export function GlanceStrip({
   return (
     <div
       data-glance-strip="true"
-      className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 font-mono text-xs text-muted-foreground"
+      className="flex flex-wrap items-center gap-x-2 gap-y-0.5 px-2 font-mono text-xs text-muted-foreground"
     >
       <span className="text-foreground">{lastPathSegment(gitCwd)}</span>
       {branch ? (
