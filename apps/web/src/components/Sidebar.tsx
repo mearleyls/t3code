@@ -271,6 +271,7 @@ import {
 import {
   outlineGroupId,
   outlineSection,
+  setThreadGroupsCollapsed,
   SidebarThreadGroup,
   useSidebarOutlines,
 } from "./sidebar/SidebarThreadGroup";
@@ -280,6 +281,11 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
+import { readChildThreadFamily } from "../custom/agentMap/childThreadFamily";
+import {
+  openSideChatsUnder,
+  setAllAgentTreesExpanded,
+} from "../custom/agentMap/SidebarNestedSubagents";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -726,6 +732,15 @@ function useSidebarThreads(input: {
     toggleSnoozedShelf: () => setSnoozedShelfExpanded((value) => !value),
     workingShelfExpanded,
     toggleWorkingShelf: () => setWorkingShelfExpanded((value) => !value),
+    setSectionsExpanded: (expanded: boolean) => {
+      setSettledShelfExpanded(expanded);
+      setSnoozedShelfExpanded(expanded);
+      setWorkingShelfExpanded(expanded);
+      setProjectExpanded(
+        (projectFolders ?? []).flatMap((folder) => sidebarFolderExpansionKeys(folder.group)),
+        expanded,
+      );
+    },
     projectFolders,
     toggleProjectFolder: (group: SidebarProjectSnapshot) => {
       const keys = sidebarFolderExpansionKeys(group);
@@ -1486,6 +1501,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     toggleSnoozedShelf,
     workingShelfExpanded,
     toggleWorkingShelf,
+    setSectionsExpanded,
     projectFolders,
     toggleProjectFolder,
     toggleProjectFolderShowAll,
@@ -1534,6 +1550,15 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       settledThreads,
       loadedThreads: threads,
     });
+  const handleExpandAll = (expanded: boolean) => {
+    setSectionsExpanded(expanded);
+    // Groups in closed sections too, so opening a section later shows the same choice.
+    setThreadGroupsCollapsed(
+      new Set(searchableThreads.flatMap((thread) => (thread.group ? [thread.group.id] : []))),
+      !expanded,
+    );
+    setAllAgentTreesExpanded(expanded);
+  };
   const pinnedByGroup = pinnedThreadsByGroup(threads);
   const groupPinTargets = (outline: Parameters<typeof SidebarThreadGroup>[0]["outline"]) =>
     threadGroupPinTargets(
@@ -3409,6 +3434,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           thread.environmentId,
           messages,
         );
+        const openSideChats = openSideChatsUnder(thread.id, readChildThreadFamily(threadRef));
         // The menu item the user reads decides the action, also when the pop-out closes meanwhile.
         const wasPoppedOut = isThreadPoppedOut(threadRef);
         const clicked = await settlePromise(() =>
@@ -3453,6 +3479,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   titleRegeneration: configLoaded,
                 },
                 snoozePresets,
+                openSideChatCount: openSideChats.length,
                 confirmsDelete: confirmThreadDelete,
               },
               messages,
@@ -3498,6 +3525,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             return;
           case "unsettle":
             attemptUnsettle(threadRef);
+            return;
+          case "settle-side-chats":
+            for (const chat of openSideChats) {
+              attemptSettle(scopeThreadRef(chat.environmentId, chat.id));
+            }
             return;
           case "unsnooze":
             attemptUnsnooze(threadRef);
@@ -3819,6 +3851,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onOpenAddProject={openAddProjectCommandPalette}
                 />
               }
+              onExpandAll={handleExpandAll}
               onNewThread={handleNewThreadClick}
               newThreadDisabled={projects.length === 0}
               newThreadShortcutLabel={newThreadShortcutLabel}

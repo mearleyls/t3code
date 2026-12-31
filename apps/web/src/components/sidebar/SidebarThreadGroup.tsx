@@ -20,7 +20,7 @@ import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as Schema from "effect/Schema";
 import { useLayoutEffect, useState } from "react";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
+import { useLocalStorage, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { observeResize } from "~/lib/observeResize";
 import { useUiStateStore } from "../../uiStateStore";
@@ -186,6 +186,23 @@ const COLLAPSED_GROUPS_KEY = "t3code:sidebar:collapsed-groups";
 const CollapsedGroupIds = Schema.Array(Schema.String);
 const MAX_COLLAPSED_GROUPS = 200;
 const NO_COLLAPSED_GROUPS: ReadonlyArray<string> = [];
+
+/** Collapses or expands every given group, in every section. */
+export function setThreadGroupsCollapsed(groupIds: ReadonlySet<string>, collapse: boolean) {
+  const above = [...groupIds];
+  const parked = above.flatMap((id) => [collapseKey("snoozed", id), collapseKey("settled", id)]);
+  // A saved key means the opposite in Snoozed and Settled, whose groups start collapsed.
+  const [add, drop] = collapse ? [above, new Set(parked)] : [parked, new Set(above)];
+  writeLocalStorageValue(
+    COLLAPSED_GROUPS_KEY,
+    (ids) =>
+      [...ids.filter((id) => !drop.has(id) && !add.includes(id)), ...add].slice(
+        -MAX_COLLAPSED_GROUPS,
+      ),
+    NO_COLLAPSED_GROUPS,
+    CollapsedGroupIds,
+  );
+}
 
 /**
  * The sidebar's group outlines and the collapse state they depend on. This is a hook so that
